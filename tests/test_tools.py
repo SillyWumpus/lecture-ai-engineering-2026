@@ -50,9 +50,14 @@ def test_make_quiz_selects_term_from_requested_lecture(monkeypatch):
     assert quiz["answer"] == expected["definition"]
 
 
-def test_make_quiz_reports_missing_lecture():
-    assert "第99回" in tools.make_quiz(99)
-    assert "用語集にありません" in tools.make_quiz(99)
+def test_make_quiz_reports_unavailable_lecture():
+    for lecture in (0, 99):
+        message = tools.make_quiz(lecture)
+
+        assert f"第{lecture}回" in message
+        assert "クイズ対象外です" in message
+        assert "第1回" in message
+        assert "第6回" in message
 
 
 def test_save_learning_log_writes_json(tmp_path, monkeypatch):

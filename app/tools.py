@@ -91,7 +91,11 @@ def make_quiz(lecture: int) -> str:
     """
     terms = [term for term in load_glossary() if term["lecture"] == lecture]
     if not terms:
-        return f"第{lecture}回の用語が用語集にありません。"
+        available_lectures = sorted({term["lecture"] for term in load_glossary()})
+        if not available_lectures:
+            return "用語集にクイズ対象の回がありません。"
+        available = "、".join(f"第{number}回" for number in available_lectures)
+        return f"第{lecture}回はクイズ対象外です。利用できる回: {available}。"
 
     term = random.choice(terms)
     return json.dumps(
