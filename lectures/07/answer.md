@@ -90,8 +90,69 @@ x-amz-cf-id: Ezi3gcsfg9PiE2arYtIIzjJ6l38PD9ztRNzkGKNHnz4R0pxsOF1JjA==
 - 取り組んだレベル：基礎 / 実装 / 発展1 / 発展2
 - やったこと：
 - 基礎の記録（動作・公開範囲・構成・月額試算。実装・発展1・発展2 は下の欄に書きます）：
-- AI ツールを使った箇所と、自分で確かめた範囲：
-- 気づき・疑問：
+
+  - 動作：
+    | 項目 | 内容 |
+    |---|---|
+    | 時刻 | 2026-11-30T12:26:33 |
+    | モデル名 | us.amazon.nova-lite-v1:0 |
+    | 入力トークン数 | 5 |
+    | 出力トークン数 | 96 |
+    | 実行時間 | 3064.91 ms |
+
+  - 公開範囲：
+    | 対象 | 内容 |
+    |---|---|
+    | 画面のURL | ログイン前はログイン画面のみしか表示されない |
+    | 質問用API | ログイン後はチャットが可能。認証情報なしでは、401が帰ってくる。 |
+    | サインアップ（新規登録） | 管理者(Terraform)が登録する方式で、利用者自身によるサインアップはできない。（cognito.cfファイル内に記載あり） |
+
+  - 構成：
+    
+    「演習で作るアプリ」の役割と `terraform state list` の対応
+
+    管理対象のリソースは 36 件で、plan・apply の `36 added` と一致します。`data.` で始まる 8 件はデータソースで、既存の情報を読むだけなので、作られるリソースには数えません。
+
+    | 役割 | AWS のサービス | 対応するリソース |
+    |---|---|---|
+    | 画面の配信(CDN) | CloudFront | `aws_cloudfront_distribution.website`(配信本体)<br>`aws_cloudfront_origin_access_control.website`(CloudFront だけが S3 を読めるようにする設定)<br>※データソース: `data.aws_cloudfront_cache_policy.caching_optimized`、`data.aws_cloudfront_response_headers_policy.security_headers`(既存のキャッシュ・セキュリティヘッダーのポリシーを参照) |
+    | 画面ファイルの保存 | S3 | `aws_s3_bucket.website`(バケット)<br>`aws_s3_bucket_public_access_block.website`(一般公開の禁止)<br>`aws_s3_bucket_policy.website`(CloudFront からの読み取りだけを許可)<br>`aws_s3_bucket_cors_configuration.website`(CORS の設定)<br>`aws_s3_object.index_html`<br>`aws_s3_object.frontend["assets/index-CcxwEGk7.css"]`<br>`aws_s3_object.frontend["assets/index-Y9S7VBKr.js"]`(ビルドした画面ファイル)<br>`aws_s3_object.config_js`(Cognito や API の接続先を画面に渡す設定ファイル)<br>※データソース: `data.aws_iam_policy_document.website_bucket`(バケットポリシーの内容を組み立てる) |
+    | 利用者の認証 | Cognito | `aws_cognito_user_pool.chatbot`(ユーザープール)<br>`aws_cognito_user_pool_client.chatbot`(画面用のクライアント)<br>`aws_cognito_user.allowed[0]`(`allowed_emails` のユーザー) |
+    | API の入口 | API Gateway | `aws_api_gateway_rest_api.chatbot`(API 本体)<br>`aws_api_gateway_resource.chat`(`/chat` のパス)<br>`aws_api_gateway_method.chat_post`、`aws_api_gateway_integration.chat_post`(`POST /chat` と Lambda への接続)<br>`aws_api_gateway_authorizer.cognito`(Cognito のトークンで認証)<br>`aws_api_gateway_method.options["chat"/"root"]`、`aws_api_gateway_integration.options[...]`、`aws_api_gateway_method_response.options[...]`、`aws_api_gateway_integration_response.options[...]`(ブラウザの CORS プリフライト用の `OPTIONS`、`/chat` と `/` の 2 組)<br>`aws_api_gateway_gateway_response.cors["DEFAULT_4XX"/"DEFAULT_5XX"]`(エラー応答にも CORS ヘッダーを付ける)<br>`aws_api_gateway_deployment.chatbot`、`aws_api_gateway_stage.prod`(公開用のデプロイとステージ `prod`)<br>`aws_lambda_permission.api_gateway`(API Gateway から Lambda を呼ぶ許可。Lambda 側にも関わる) |
+    | アプリの処理 | Lambda | `aws_lambda_function.chat`(関数本体)<br>`aws_iam_role.chat_lambda`(実行ロール)<br>`aws_iam_role_policy_attachment.chat_lambda_basic`(ログ出力などの基本権限)<br>※データソース: `data.archive_file.chat_lambda`(`index.py` を zip にする)、`data.aws_iam_policy_document.lambda_assume_role`(Lambda がロールを引き受ける許可) |
+    | 回答の生成 | Bedrock(Nova Lite) | `us.amazon.nova-lite-v1:0` |
+    | ログ | CloudWatch Logs | `aws_cloudwatch_log_group.chat_lambda`(Lambda のログの保存先) |
+
+    内訳の確認
+
+    | 役割 | 件数 |
+    |---|---|
+    | CloudFront | 2 |
+    | S3 | 8 |
+    | Cognito | 3 |
+    | API Gateway | 17(`aws_lambda_permission.api_gateway` は Lambda 側に数えます) |
+    | Lambda | 4(関数・ロール・基本権限・API Gateway からの呼び出し許可) |
+    | Bedrock(権限のみ) | 1 |
+    | CloudWatch Logs | 1 |
+    | **合計** | **36** |
+
+    補足
+
+    - `data.aws_caller_identity.current` と `data.aws_region.current` は、実行中のアカウント ID とリージョンを取得するだけで、どの役割にも属しません。`allowed_account_ids` のチェックや、`terraform output` の `aws_account_id`、`aws_region` に使われています。
+    - API Gateway のリソースが多いのは、`POST /chat` 本体に加えて、CORS 用の `OPTIONS` を `/chat` と `/` の 2 か所に定義しているためです。画面(CloudFront のドメイン)と API(API Gateway のドメイン)が別オリジンなので、これが必要になります。
+    - Lambda を実行するための権限は、実行ロール(`aws_iam_role.chat_lambda`)、基本権限、Bedrock 権限の 3 つで構成されています。
+
+  - 月額試算：
+    | 材料 | 計算 |
+    |---|---|
+    | 月の質問数 | 1000人✖︎５回✖︎20日＝100,000回 |
+    | 一問の使用量 | 入力5トークン、出力96トークン |
+    | モデルと単価 | `us.amazon.nova-lite-v1:0`　100万トークン当たり入力USD 0.03、出力USD 0.12 |
+    | 推論の月額 | 入力50万でUSD 0.015、出力960万でUSD 1.152 |
+    | 実行時間 | 3064.91 ms |
+
+- AI ツールを使った箇所と、自分で確かめた範囲：公開範囲のサインアップと、構成の部分はAIを使いました。その他は自分で確かめました。
+- 気づき・疑問：安価なモデルと高価なモデルでは、コストが100倍くらいのスケールで全く異なることが分かりました。
 
 ### 実装 の記録
 
