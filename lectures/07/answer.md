@@ -254,10 +254,26 @@ x-amz-cf-id: Ezi3gcsfg9PiE2arYtIIzjJ6l38PD9ztRNzkGKNHnz4R0pxsOF1JjA==
 <!-- 発展1 に取り組んだ場合だけ書きます。API キーは書きません。 -->
 
 - 接続先と、使ったモデル：
+  - 接続先は Gemini API(A:外部の LLM API)です。
+  - モデルは gemini-3.5-flash-lite です。terraform.tfvars の model_id から、環境変数 MODEL_ID で Lambda に渡しました。
 - API の仕様（認証・リクエストとレスポンスの形）：
+  - 認証は、ヘッダー x-goog-api-key に API キーを入れます。Bedrock では Lambda の実行ロール(IAM)で認証していましたが、Gemini ではキーを自分で渡します。
+  - リクエストは次の形です。
+    - 履歴は contents に入れ、各要素は role と parts: [{"text": ...}] を持ちます。
+    - 役割は user と model です。画面との履歴では assistant のままにして、Gemini に送るときだけ model に変換しました。
+    - 生成の設定は generationConfig(maxOutputTokens 4096、temperature 0.7、topP 0.9)です。
+  - レスポンスは、回答が candidates[0].content.parts[0].text に入り、トークン数は usageMetadata に入ります。ログからは、parts の要素に text と並んで thoughtSignature という項目が付いていることも分かりました。回答の取り出しでは text だけを使い、思考の要約(thought)は含めません。
+  - 最小の curl では、入力9トークン、出力37トークンで、finishReason は STOP でした。
 - API キーの渡し方：
-- 観測した失敗と、その原因・修正の根拠：
+  - キーは AWS Secrets Manager(simplechat/gemini-api-key)に、AWS CLI で保存しました。Terraform の変数や aws_secretsmanager_secret_version を使うと、キーが state に平文で残るため、Terraform は通していません。
+  - index.py は初回の呼び出しでキーを読み、グローバル変数に入れて使い回します。キーはログに書いていません。ログに出る Loaded Gemini API key from Secrets Manager には、キーの値は含まれません。
+  - plan は Plan: 1 to add, 1 to change, 0 to destroy. でした。内容は、IAM ポリシーの追加と aws_lambda_function.chat の更新(環境変数の追加と MODEL_ID の変更、source_code_hash)で、想定どおりでした。apply は 1 added, 1 changed, 0 destroyed で完了しました。
+- 観測した失敗と、その原因・修正の根拠：特に失敗はありませんでした。
 - 動作の結果（Lambda のログなど）：
+  - 使ったモデル: Using model: gemini-3.5-flash-lite
+  - Gemini の応答: finishReason は STOP でした。回答は「私はGoogleが開発したAIモデルです。…」という文章でした(thoughtSignature は省略)。
+  - トークン数(usageMetadata): 入力 1209、出力 55、合計 1264。入力が多いのは、会話の履歴も一緒に送っているためと思われます。最小の curl では入力が9トークンでした。
+  - 実行時間(REPORT): Duration 3237.83 ms、Billed Duration 3601 ms、Memory 128 MB(使用 92 MB)、Init Duration 362.95 ms(コールドスタートのため)。
 
 ### 発展2 の記録
 
