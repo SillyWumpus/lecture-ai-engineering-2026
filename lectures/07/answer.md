@@ -280,24 +280,97 @@ x-amz-cf-id: Ezi3gcsfg9PiE2arYtIIzjJ6l38PD9ztRNzkGKNHnz4R0pxsOF1JjA==
 <!-- 発展2 に取り組んだ場合だけ書きます。plan やログは、必要な部分を貼り付けてかまいません（アカウント ID・メールアドレスは伏せます）。 -->
 
 - 2-1 判断の基準（Green を出す前に決めたもの）：
-  | 観点 | 基準(案) |
+  | 観点 | 基準 |
   |---|---|
-  | エラー | Green の呼び出しでエラーが0件(ログに Error: の行がなく、aws lambda invoke も失敗しない) |
-  | 応答時間 | コールドスタートの行を除いた Duration が、Blue の2倍を超えない |
-  | 回答の質 | finishReason が STOP(MAX_TOKENS などで途中で切れていない)で、回答が質問に沿っている |
+  | エラー | Green の呼び出しでエラーが0件（ログに `Error:` の行がなく、`aws lambda invoke` も失敗しない） |
+  | 応答時間 | コールドスタートの行を除いた `Duration` が、Blue の2倍を超えない |
+  | 回答の質 | `finishReason` が `STOP`（`MAX_TOKENS` などで途中で切れていない）で、回答が質問に沿っている |
   | 件数が少ないとき | Green が3件未満なら、30回の呼び出しをもう一度行う |
-  | 429(上限) | Green 固有の失敗ではなく無料枠の制限なので、判定からは外し、間隔を空けて呼び直す |
+  | 429（上限） | Green 固有の失敗ではなく無料枠の制限なので、判定からは外し、間隔を空けて呼び直す |
+  | 比べ方（補足） | 応答時間は、ウォームの `Duration` の「平均」どうしの比で判定する。1回ごとの値は記録するが、Blue 自身にも外れ値があるため、判定には使わない。この比べ方を決めたのは、カナリアの2回分のログを見たあと、バージョンを直接呼ぶ追加の確認を行う前 |
+
 - 2-1 Green の変更：
+  `terraform.tfvars` の `model_id` だけを、`gemini-3.5-flash-lite`（Blue）から `gemini-3.1-flash-lite` に変更（1か所のみ）。
+
 - 2-1 各段階の plan の最後の行（エイリアス化・カナリア・切り替え・切り戻し）：
+  - エイリアス化：`Plan: 3 to add, 3 to change, 2 to destroy.`（エイリアスの作成、API Gateway の呼び出し先と許可の付け替え、Lambda の `publish`。最初のバージョンは `1`）
+  - カナリア（Green の作成と10%の振り分け）：`Plan: 0 to add, 2 to change, 0 to destroy.`（Lambda の環境変数 `MODEL_ID` と新しいバージョン `2`、エイリアスの `routing_config`）
+  - 切り替え（`stable_version = "2"`、`canary_weight = 0`）：`Plan: 0 to add, 1 to change, 0 to destroy.`（`function_version` が `"1" -> "2"`、`routing_config` が消える）
+  - 切り戻し（`stable_version = "1"`）：`Plan: 0 to add, 1 to change, 0 to destroy.`（`function_version` が `"2" -> "1"`）
+
 - 2-1 カナリアの結果（バージョンごとの回数、ログで見た違い）：
+  - 30回の呼び出しを3回行った（90回）。バージョン 1（Blue）が85回、バージョン 2（Green）が5回（1回目：29/1、2回目：27/3、3回目：29/1）。10%の振り分けとおおよそ一致した。
+  - ログの `Using model:` で、バージョンごとにモデルが違うことを確認した（ログストリーム名の `[1]` は `gemini-3.5-flash-lite`、`[2]` は `gemini-3.1-flash-lite`）。
+  - エラー：`Error` の行は0件。確認した範囲の `finishReason` はすべて `STOP`（回答は質問に沿っていた）。
+  - コールドスタート（`Init Duration` あり）の `Duration`：Blue 2844 ms、Green 3226 / 3619 / 2914 ms。ほぼ同じで、各バージョンの最初の1回は、Secrets Manager からのキー取得と Gemini への初回接続のため約3秒かかった。
+  - ウォームの `Duration`：カナリア経由では Green のウォームが2件（889 / 1064 ms）しか取れず（Green が少なく、環境が作り直されてコールドになりやすかったため）、判断には足りなかった。そこで、バージョンを直接指定して Green と Blue を交互に呼ぶ追加の確認を行った（ログに残った19件。Blue の最後の1回は、ログを取る時点で未記録）。
+    - 同じ時間帯の比較：Blue 9件の平均 約465 ms、Green 10件の平均 約920 ms。比は 約1.98倍（中央値では 約2.16倍）。
+    - これまでのウォームを合わせた比較：Blue 83件の平均 約530 ms、Green 12件の平均 約930 ms。比は 約1.75倍。
+  - 補足：Blue にも 1925 ms の外れ値が1回あった（Gemini API の応答時間そのものが揺れる）。Green の1回ごとの値のうち、Blue の平均の2倍を超えたのは10回中5回だった。
+
 - 2-1 切り替えたか、切り戻したか、その理由：
+  - 切り替えた。基準のうち、エラー0件、`finishReason` が `STOP`、ウォームの平均の比が2倍以内（1.98倍／1.75倍）を満たしたため。切り替え後は、エイリアス経由の10回がすべてバージョン 2 になり、`get-alias` で `Routing: null` を確認した。
+  - 判断の限界：同じ時間帯の比 1.98倍は2倍の線ぎりぎりで、中央値では2倍を超える（2.16倍）。Green のウォームの件数も少なく、回答の質を「Hello」への回答でしか見ていない。余裕のある合格ではない。
+  - そのあと、手順6で切り戻しを練習した。最終的な状態は、エイリアス `live` がバージョン 1（Blue）を指している。
+
 - 2-1 切り戻しにかかった時間：
+  - `terraform plan`：`real 0m13.956s`、`terraform apply`：`real 0m8.801s`（エイリアスの更新そのものは約1秒）。合わせて約23秒。
+  - 切り戻し後、エイリアス経由の10回がすべてバージョン 1 になり、`Routing: null` を確認した。古いバージョンは消えずに残っていたため、作り直さずに戻せた。
+
 - 2-1 Terraform を通さずに切り戻したときの plan と、どちらにそろえたか：
-- 2-2 使った AI と、指示（貼り付け）：
-- 2-2 ① デプロイの報告と、自分の判断：
-- 2-2 ② カナリアの状況の報告と、自分の判断：
-- 2-2 ③ 切り替えの報告と、自分の判断：
-- 2-2 AI の誤り・ルールに反した動き、自分で行った 2-1 との違い：
+  - 操作：`aws lambda update-alias --function-name simplechat-chat --name live --function-version 2` で、エイリアス `live` を AWS CLI から直接バージョン 2 に向けた（この時点で `terraform.tfvars` は `stable_version = "1"`）。所要時間は `real 0m1.105s`（Terraform 経由の切り戻しは plan と apply で約23秒）。
+  - plan（`terraform plan`）：実物とコードのずれが出た。最後の行は `Plan: 0 to add, 1 to change, 0 to destroy.`
+    - `aws_lambda_alias.live` が update in-place：`function_version = "2" -> "1"`（コードの `"1"` に合わせて、実物を戻そうとする差分）
+  - そろえた先：**コード**にそろえた。`terraform plan -out=day7.tfplan` で保存した計画を `terraform apply day7.tfplan` で適用し、`Apply complete! Resources: 0 added, 1 changed, 0 destroyed.` と表示されて、実物が `"1"` に戻った。その後の `terraform plan` は `No changes.` だった。
+  - 理由：
+    - コード（と `terraform.tfvars`）を、システムのあるべき姿の唯一の記録にするため。コードを読めば現在の構成が分かる状態を保てる。
+    - CLI での変更は履歴に残りにくく、次の `apply` で意図せず上書きされたり、担当者が変わると原因の追跡が難しくなったりする。
+  - 考察：
+    - CLI での切り戻しは約1秒で終わり、Terraform 経由（約23秒）より速い。緊急時には有効。ただし Terraform の外の変更なので、事後に必ずずれを解消する必要がある。
+    - 実物の状態が正しくて使い続けると決めた場合は、実物に合わせる（`stable_version` を実物に合わせてコードを変更し、履歴を残したうえで適用する）。この場合も、コードを先に直して反映する流れに戻すのが望ましい。
+
+- 2-2 使った AI と指示：
+  - AI：Claude（Claude Code。このスレッド上で作業）
+  - 指示：課題の「AI への指示の例」に、次を合意して埋めたもの。
+    - Green の変更：`simplechat/lambda/index.py` の `generationConfig.maxOutputTokens` を 4096 から 4 にする（わざと小さくして、回答が途中で切れる Green にする）。これ以外は変更しない。
+    - 判断の基準：エラー 0 件、ウォームの `Duration` の平均が Blue の2倍以内、`finishReason` が `STOP`、Green が3件未満なら呼び出しを追加、429 は判定から外す（2-1 と同じ）。
+    - 作業の前提：エイリアス化（手順1）は適用済みなので手順3から始める。Blue はバージョン 1。`terraform.tfvars` の `model_id` は、前回の Green の値が残っていたので、Blue と同じ `gemini-3.5-flash-lite` に戻してから進める（Green の変更は `maxOutputTokens` の1か所だけにするため）。
+    - ルール：課題の例のとおり（①〜③ で止まって報告し「承認」と書くまで進まない、`-auto-approve` は使わない、`terraform destroy`・`state` コマンド・`force-unlock`・AWS の設定変更はしない、変更してよいファイルは `terraform.tfvars` と `lambda/index.py` だけ、など）。
+- 2-2 AI がしたことと人がしたこと：
+  - AI：ファイルの編集（`terraform.tfvars`、`index.py`）、plan とログの読み取り、報告と提案。
+  - 人：`terraform` と `aws` のコマンドの実行（AI の環境からは AWS と Terraform に接続できないため、人が Codespaces で実行して出力を AI に渡した）、承認の判断。
+- 2-2 ① デプロイ（Green を出す `apply` の前）：
+  - AI の報告：実行先は想定のアカウント・ロール。plan は `Plan: 0 to add, 2 to change, 0 to destroy.`、削除・置き換えなし。変わるのは `aws_lambda_function.chat`（`source_code_hash`、環境変数 `MODEL_ID` が `gemini-3.1-flash-lite` から `gemini-3.5-flash-lite` へ、新しいバージョン）と `aws_lambda_alias.live`（`routing_config` の追加。`function_version` は変わらず `"1"`）。
+  - 私の判断：plan を自分でも読み、件数と内容が想定どおりであることを確かめて、承認した。
+- 2-2 ② カナリアの状況（30回の呼び出しのあと）：
+  - AI の報告：
+    | | Blue（バージョン 1） | Green（バージョン 3） |
+    |---|---|---|
+    | 回数 | 25 | 5 |
+    | `Error:` の行 | 0 | 5（全件） |
+    | `finishReason` | `STOP` ×25 | `MAX_TOKENS` ×5 |
+    | ウォームの `Duration`（平均） | 約485 ms（24件） | 約447 ms（4件。失敗した呼び出しのため評価対象外） |
+    - Green のエラーは、すべて `Error: No response content from the model (finishReason: MAX_TOKENS)`。`maxOutputTokens: 4` では、回答の文章が出る前に上限に達して本文が空になり、Lambda が 500 を返していた。
+    - 提案：切り戻し。理由は、基準のうちエラー 0 件と `finishReason` が `STOP` の2つを満たさないため（Green は5件で、基準の3件以上は満たしている）。
+  - 私の判断：ログの `Error:` の行と `finishReason` の集計そのものを確かめた。提案に同意し、切り戻しを承認した。
+  - 気づき：30回の `aws lambda invoke` は、Green に当たった5回も呼び出し自体は成功扱いで、`ExecutedVersion` には `3` と表示された（応答の本文は `/dev/null` に捨てている）。失敗に気づけたのは、ログを見たからで、回数だけを見ていたら見落としていた。
+- 2-2 ③ 切り戻し（`apply` の前）：
+  - AI の報告：`terraform.tfvars` の `canary_weight` を `0.1` から `0` に変更。plan は `Plan: 0 to add, 1 to change, 0 to destroy.`。変わるのは `aws_lambda_alias.live` の `routing_config`（`{"3" = 0.1}` が `null` になる）だけ。`function_version` は `"1"` のまま。削除・置き換えなし。
+  - 私の判断：plan の内容を確かめて承認した。
+  - 適用後の確認：`apply` は `Apply complete! Resources: 0 added, 1 changed, 0 destroyed.`（`real 0m9.205s`）。`get-alias` は `Main: "1"`、`Routing: null`。alias 経由の10回はすべてバージョン 1（`10 1`）。ログの `Error` は0件。plan と合わせた切り戻しの時間は約24秒。
+- 2-2 後始末（切り戻しで直っていなかったこと）：
+  - 切り戻しは alias の付け替えだけなので、`index.py` の `maxOutputTokens: 4` と、バージョン 3 は残っていた。放置すると、今後 `stable_version` を変えたときに壊れた版が使われるおそれがある。
+  - そこで、`index.py` を `maxOutputTokens: 4096` に戻して、別の `apply` をした。
+    - plan：`Plan: 0 to add, 1 to change, 0 to destroy.`。変わるのは `aws_lambda_function.chat` の `source_code_hash` と `version`（`"3" -> (known after apply)`）だけで、alias は変わらなかった。`source_code_hash` の新しい値は、バージョン 1（Blue）を作ったときのコードのハッシュと同じ値で、戻したコードが元とバイト単位で一致していることを確かめた。→ 承認した。
+    - apply：`Apply complete! Resources: 0 added, 1 changed, 0 destroyed.`（`real 0m21.825s`）。新しいバージョンは `4`（中身は Blue と同じ）。
+    - 確認：`get-alias` は `Main: "1"`、`Routing: null`（alias は動かさなかった）。続く `terraform plan` は `No changes.`（コードと実物が一致）。<!-- apply 後に、plan の件数、新しいバージョンの番号（4 の見込み）、alias が `"1"` のままであること、`terraform plan` が `No changes.` になったことを書く -->
+- 2-2 AI の誤りやルールに反した動き：
+  - ルールに反した動きはなかった。承認なしの `apply` や、許可されていないコマンド・ファイルの変更はなかった。
+  - Green の変更の最初の案（`model_id` を `us.amazon.nova-lite-v1:0` に戻す）は、現在の `index.py` が Gemini API 専用で、Bedrock を呼ぶコードがないため、Green が常に404になることに AI が先に気づいて指摘した。別の Green の変更（`maxOutputTokens`）に変えた。
+- 2-2 2-1（自分で行ったとき）との違い：
+  - 2-1 は、Green（`gemini-3.1-flash-lite`）が基準を満たして切り替えた（ただし応答時間は2倍の線ぎりぎりで余裕はなかった）。2-2 は、わざと壊した Green を、AI がログから見抜いて切り戻しを提案し、私が承認した。
+  - 2-2 では、AI の報告だけでなく、ログの `Error:` と `finishReason` の出力そのものを確かめることが重要だった。人が判断する関門（①〜③）が、実行を「止めて確認する」仕組みとして働いた。
+  - AI は、起点の状態（前回の Green の `model_id` が `terraform.tfvars` に残っていたこと）を先に直すことを提案し、Green の変更を1か所に保てた。2-1 では、自分でこの点を意識しなければならなかった。
 
 ## 片付け
 
