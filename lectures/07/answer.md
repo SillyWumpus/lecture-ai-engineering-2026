@@ -241,7 +241,13 @@ x-amz-cf-id: Ezi3gcsfg9PiE2arYtIIzjJ6l38PD9ztRNzkGKNHnz4R0pxsOF1JjA==
 
       AIの将来は、技術の進歩と社会の変化が密接に関連しています。持続可能な発展と人間の幸福を最大化するためには、技術、倫理、法律、国際協調の視点から総合的にアプローチすることが重要です。
     
-- 戻し方（実際に戻した場合はその結果）：
+- 戻し方（実際に戻した場合はその結果）：戻すコマンドは以下のとおり。git restoreを実施した直後に、index.pyのmaxTokensの値が元に戻っていた。
+  ```
+  cd ../..                         # simplechat の一つ上(リポジトリ直下)ではなく、必要なら git のあるルートへ
+  git restore simplechat/lambda/index.py
+  cd simplechat/terraform
+  terraform plan -out=day7.tfplan && terraform apply day7.tfplan
+  ```
 
 ### 発展1 の記録
 
