@@ -2,7 +2,7 @@
 
 ## 演習
 
-<!-- アカウント ID・メールアドレス・トークン・パスワード・画面の URL は書かないでください。`aws sts get-caller-identity` の `Arn` にはメールアドレスが含まれるので貼りません。終わらなかった STEP は、空欄のままでかまいません。 -->
+<!-- アカウント ID・メールアドレス・トークン・パスワード・画面の URL は書かないでください。`aws sts get-caller-identity` の `Arn` にはメールアドレスが含まれるので貼りません。plan は、problem.md の STEP 3 の手順 5 のコマンド（`terraform show -no-color day7.tfplan | sed ...`）の結果から貼ります。終わらなかった STEP は、空欄のままでかまいません。 -->
 
 - STEP 3 の plan の最後の行：Releasing state lock. This may take a few moments...
 - STEP 3 の plan のうち、`aws_lambda_function.chat` のブロック（`# aws_lambda_function.chat will be created` の行から、対応する `}` まで）：
@@ -85,7 +85,7 @@ x-amz-cf-id: Ezi3gcsfg9PiE2arYtIIzjJ6l38PD9ztRNzkGKNHnz4R0pxsOF1JjA==
 
 ## 宿題
 
-<!-- 基礎・実装・発展1・発展2のどれか1つに取り組めば完了です。 -->
+<!-- 基礎・実装・発展1・発展2の順に進め、できたところまで書いて提出します。 -->
 
 - 取り組んだレベル：基礎 / 実装 / 発展1 / 発展2
 - やったこと：基礎から一つ一つ順番に発展2-2、片付けまで実施（細部は以下の通り）
@@ -155,7 +155,7 @@ x-amz-cf-id: Ezi3gcsfg9PiE2arYtIIzjJ6l38PD9ztRNzkGKNHnz4R0pxsOF1JjA==
 
 ### 実装 の記録
 
-<!-- 実装に取り組んだ場合だけ書きます。 -->
+<!-- 実装まで進んだら書きます。 -->
 
 - 変更したところと理由：`maxTokens`を512から4,096に変えた。回答が途中で途切れるケースがあったため。
 - plan の差分（最後の行と、変わるリソース）：
@@ -251,7 +251,7 @@ x-amz-cf-id: Ezi3gcsfg9PiE2arYtIIzjJ6l38PD9ztRNzkGKNHnz4R0pxsOF1JjA==
 
 ### 発展1 の記録
 
-<!-- 発展1 に取り組んだ場合だけ書きます。API キーは書きません。 -->
+<!-- 発展1 まで進んだら書きます。API キーは書きません。 -->
 
 - 接続先と、使ったモデル：
   - 接続先は Gemini API(A:外部の LLM API)です。
@@ -277,7 +277,7 @@ x-amz-cf-id: Ezi3gcsfg9PiE2arYtIIzjJ6l38PD9ztRNzkGKNHnz4R0pxsOF1JjA==
 
 ### 発展2 の記録
 
-<!-- 発展2 に取り組んだ場合だけ書きます。plan やログは、必要な部分を貼り付けてかまいません（アカウント ID・メールアドレスは伏せます）。 -->
+<!-- 発展2 まで進んだら書きます。plan やログは、必要な部分を貼り付けてかまいません（アカウント ID・メールアドレスは伏せます。plan は STEP 3 の手順 5 のコマンドの結果から貼ります）。 -->
 
 - 2-1 判断の基準（Green を出す前に決めたもの）：
   | 観点 | 基準 |
