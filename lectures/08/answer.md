@@ -31,3 +31,23 @@
   - `.github/CODEOWNERS` で上の対象の承認者を決め、CODEOWNERS 自体も対象にする。CODEOWNERS は PR の base ブランチのものが使われる。
   - ブランチ保護（または ruleset）で、PR を必須にする、Code Owners の承認を必須にする、`gate` の成功を必須にする、管理者も例外にしない、を設定する。確認した時点では、`main` と `lec08` は保護されていなかった。
   - 承認者は、書き込み権限を持つ別の人にする必要がある。自分の PR は自分で承認できないので、1 人だけの fork では運用できない。
+
+###  追加の取り組み
+- やったこと：ブランチ保護
+   - Settings を開き、左側の Code and automation にある Branches を選ぶ。
+   - Add rule（Add classic branch protection rule と表示されることもある）を押す。
+   - Branch name pattern に main と入力する。
+   - 次の項目にチェックを入れる。
+      | 項目 | 効果 |
+      |---|---|
+      |Require a pull request before merging | 直接の push を止める|
+      |その中の Require approvals（1 人） | 承認を必須にする|
+      |その中の Require review from Code Owners | CODEOWNERS の担当者の承認を必須にする|
+      |その中の Dismiss stale pull request approvals…	| 承認後に変更されたら、承認を取り消す|
+      |Require status checks to pass before merging | 検索欄で gate を選び、✓ を必須にする|
+      |Do not allow bypassing the above settings | 管理者にも同じ制限をかける|
+   - Create を押す。
+   - 同じ手順で lec08 のルールも作る。
+
+-  動作を確認する
+   - 作業用ブランチで app/gate.py にコメントを 1 行足し、lec08 への PR を作る。承認待ちでマージできなければ成功。確認できたら、マージせずに閉じる。→成功した。
