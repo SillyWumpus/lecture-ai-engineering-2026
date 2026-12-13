@@ -35,6 +35,24 @@ def test_citation_rule():
     assert not gate.check_answer("（第3回・PDF p.12）", searched, [], 2, pages)["expected_lecture"]
 
 
+def test_cited_pages_must_be_retrieved():
+    """検索していないページを出典にした回答は、不合格にする。"""
+    def ok(answer):
+        return gate.check_answer(answer, ["search_materials"], [], 2, {(2, 51), (2, 52)})["cited_pages_retrieved"]
+
+    assert ok("固定します（第2回・PDF p.52）")
+    assert ok("第2回・PDF p.51, p.52")
+    assert ok("（第2回・PDF p.51、52）")
+    assert ok("第2回・PDF p.51〜52")
+    assert ok("第2回・PDF p.52、3つの理由があります")
+    assert not ok("固定します（第2回・PDF p.99）")
+    assert not ok("第2回・PDF p.52, p.99")
+    assert not ok("（第2回・PDF p.52、99）")
+    assert not ok("第2回・PDF p.52 と p.99")
+    assert not ok("第2回・PDF p.51-53")
+    assert not ok("第2回・PDF p.52、第3回・PDF p.52")
+
+
 def test_case_passes_with_citation(monkeypatch):
     monkeypatch.setattr("app.retrieval.search", lambda *args, **kwargs: [HIT])
     r = gate.run_case(agent_module.agent, CASE, fake_model("元の重みは固定します（第2回・PDF p.52）"))
