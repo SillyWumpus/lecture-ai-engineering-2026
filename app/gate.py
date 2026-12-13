@@ -14,6 +14,8 @@
 LLM による採点は使わない。安い検査から順に走らせる、という考え方に合わせている。
 """
 
+# test
+
 import argparse
 import hashlib
 import json
