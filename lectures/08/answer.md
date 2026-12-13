@@ -4,7 +4,9 @@
 
 <!-- 終わらなかった STEP は、空欄のままでかまいません。 -->
 
-- STEP 1〜3 の判定（合格／不合格）：
+- STEP 1〜3 の判定（合格／不合格）：STEP 1 は合格、STEP 2 は不合格（出典と根拠の回のルール）、STEP 3 は合格
+- STEP 2 で不合格になった原因：MLflow の画面で、STEP 1 の run と 出典の指示なし の run の 2 つを選んで比べた。条件のうち値が違うものは、instructions_sha, git_dirty, pass_rate, citation_rate, expected_lecture_rateなどで、citation_rateの値は、STEP 1 のrun の場合に1、出典の指示なし の run の場合に0だった。出典の指示なし の run のトレースを開き、search_materials の span の出力を見たところ、検索の結果に、ページ番号（"page"）が含まれていたことから、回答に出典がない原因は検索ではなく、出典の指示を消した変更であると考えられる。
+
 - STEP 2 で不合格になった原因（run の比較とトレースから分かったこと）：
 - 気づき・疑問：
 
