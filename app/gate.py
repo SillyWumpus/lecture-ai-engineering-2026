@@ -32,9 +32,19 @@ BASELINE = ROOT / "data" / "eval" / "lec08_baseline.json"
 MLFLOW_DIR = ROOT / ".cache" / "mlflow"
 EXPERIMENT = "lec08-gate"
 
-# 回答の中の出典「第N回・PDF p.N」。N（回）を取り出す
-CITATION = re.compile(r"第\s*(\d+)\s*回\s*[・･、,]?\s*PDF\s*p\.?\s*\d+")
-CHECK_NAMES = {"citation": "出典", "searched": "検索", "no_search_error": "検索エラーなし", "expected_lecture": "根拠の回"}
+# 回答の中の出典「第N回・PDF p.N」。回と、ページの並びを取り出す
+# ページの並びの例: p.51 ／ p.51, p.52 ／ p.13、39、40 ／ p.51〜53
+_PAGES = r"\d+(?:(?:[-–—]|\s*[~〜～]\s*)(?:p\.?\s*)?\d+)?"  # 1ページ、または範囲
+CITATION = re.compile(
+    r"第\s*(\d+)\s*回\s*[・･、,]?\s*PDF\s*p\.?\s*"
+    rf"({_PAGES}"
+    # 2つ目以降。「p.」があれば続きとみなす
+    rf"(?:\s*(?:[、,，・･/／;；&]|と|および|及び)\s*(?:PDF\s*)?p\.?\s*{_PAGES}"
+    # 「p.」なしの数字は、直後が区切りのときだけ（「p.5、3つの…」の 3 を拾わない）
+    rf"|\s*[、,，]\s*{_PAGES}(?=\s*(?:[、,，;；)）\]】。]|$)))*)"
+)
+CHECK_NAMES = {"citation": "出典", "searched": "検索", "no_search_error": "検索エラーなし", "expected_lecture": "根拠の回",
+               "cited_pages_retrieved": "出典のページ"}
 
 # 答えを決めるもの（モデル・指示・参照データ・行動・物差し）と、run に記録する項目の対応
 CATEGORIES = {
@@ -150,19 +160,31 @@ def stage0(current: dict, baseline: dict | None) -> bool:
 
 
 # ---------------------------------------------------------------- 段階1
+def cited_pages(answer: str) -> set[tuple[int, int]]:
+    """回答の出典を (回, ページ) の集まりにする。範囲（p.51〜53）は、間のページも含める。"""
+    pages = set()
+    for lecture, listed in CITATION.findall(answer):
+        for item in re.findall(_PAGES, listed):
+            numbers = [int(n) for n in re.findall(r"\d+", item)]
+            pages |= {(int(lecture), page) for page in range(min(numbers), max(numbers) + 1)}
+    return pages
+
+
 def check_answer(answer: str, called: list[str], search_errors: list[str], expect_lecture: int,
                  retrieved: set[tuple[int, int]]) -> dict:
     """ルールで判定する。どれも LLM を呼ばずに決まる。
 
     retrieved は、検索で取得したページの (回, ページ) の集まり。例: {(2, 51), (2, 52)}
     """
-    cited = {int(n) for n in CITATION.findall(answer)}
-    # TODO(第8回 宿題・実装): 回答に書いたページが retrieved に含まれるかを確かめるルールを足そう
+    pages = cited_pages(answer)
+    cited = {lecture for lecture, _ in pages}
     return {
         "citation": bool(cited),
         "searched": "search_materials" in called,
         "no_search_error": not search_errors,
         "expected_lecture": expect_lecture in cited,
+        # 出典がない回答はここでは合格になる（出典の有無は citation が見る）
+        "cited_pages_retrieved": pages <= retrieved,
     }
 
 
